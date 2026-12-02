@@ -1,176 +1,130 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { DEFAULT_NUM_LETTERS, STORAGE_KEYS } from "../config";
+import { getWords } from "../dictionary/handleWords";
+import { getKeyStatuses, hasClues, matchWords } from "../cheat/match";
 import {
-  useCheatDispatch,
-  useCheatState,
-  startNewGame,
-  getMatches,
-  buildInitialInput,
-  CHEAT_ACTIONS
-} from "./cheatContext";
-import MatchingGuesses from "./MatchingGuesses";
-import DebugMode from "./DebugMode";
+  CLUE_ACTIONS,
+  clueReducer,
+  freshState,
+  isValidSavedState,
+} from "../cheat/reducer";
+import { useTheme } from "../hooks/useTheme";
+import CluePanel from "./CluePanel";
 import Header from "./Header";
-import Footer from "./Footer";
-import Message from "./Message";
-import SelectableLetters from "./SelectableLetters";
+import HelpModal from "./HelpModal";
+import LengthPicker from "./LengthPicker";
+import PositionBoard from "./PositionBoard";
+import Results from "./Results";
+import styles from "./Game.module.css";
+
+const loadInitialState = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.clues));
+    if (isValidSavedState(saved)) return saved;
+  } catch (e) {
+    /* ignore corrupt data */
+  }
+  return freshState(DEFAULT_NUM_LETTERS);
+};
 
 const Game = () => {
-  const gameState = useCheatState();
-  const cheatDispatch = useCheatDispatch();
-  const [guess, setGuess] = useState(gameState.inputText);
-  const [errorMessage, setErrorMessage] = useState(null);
-  const defaultGuess = buildInitialInput(gameState.numLetters);
-  const defaultGuessAsWord = buildInitialInput(gameState.numLetters).join("");
-  const [shouldShowMessage, setShouldShowMessage] = useState(true);
+  const [clues, dispatch] = useReducer(clueReducer, undefined, loadInitialState);
+  const { theme, toggleTheme } = useTheme();
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [words, setWords] = useState({ numLetters: null, list: [], error: false });
 
+  // Load the word list for the current length.
   useEffect(() => {
-    setGuess(gameState.inputText);
-  }, [gameState.inputText]);
-
-  const getValue = (index) => {
-    return guess[index] || "";
-  };
-
-  const handleReset = () => {
-    cheatDispatch({
-      type: CHEAT_ACTIONS.NEW_CHEAT_WITH_LETTER_CHANGE,
-      payload: { numLetters: gameState.numLetters },
-    });
-  }
-
-  const handleGuessInput = (event, index) => {
-    const getValue = () => {
-      let value = event.target.value;
-      if (value.length > 1) {
-        value = value[value.length - 1];
-      }
-      return value;
+    let cancelled = false;
+    getWords(clues.numLetters)
+      .then((list) => !cancelled && setWords({ numLetters: clues.numLetters, list, error: false }))
+      .catch(() => !cancelled && setWords({ numLetters: clues.numLetters, list: [], error: true }));
+    return () => {
+      cancelled = true;
     };
+  }, [clues.numLetters]);
 
-    setErrorMessage(null);
-
-    const value = getValue();
-
-    const newGuess = JSON.parse(JSON.stringify(guess));
-
-    newGuess[index] = value;
-    setGuess(newGuess);
-
-    if (!value.length) {
-      return;
-    }
-
-    const form = event.target.form;
-    form.elements[index + 1].focus();
-  };
-
+  // Keep clue state across reloads.
   useEffect(() => {
-    if (!gameState.inputText) {
-      startNewGame(cheatDispatch);
+    try {
+      localStorage.setItem(STORAGE_KEYS.clues, JSON.stringify(clues));
+    } catch (e) {
+      /* storage unavailable */
     }
-  }, []);
+  }, [clues]);
 
-  const renderInputBoxes = () =>
-    Object.keys(gameState.inputText).map((item, index) => (
-      <span key={index}>
-        <input
-          value={getValue(index)}
-          onChange={(event) => handleGuessInput(event, index)}
-          className="letterInput"
-        />
-      </span>
-    ));
+  const loading = words.numLetters !== clues.numLetters;
+  const cluesGiven = hasClues(clues);
+  const matches = useMemo(
+    () => (loading || !cluesGiven ? [] : matchWords(words.list, clues)),
+    [loading, cluesGiven, words.list, clues]
+  );
+  const keyStatuses = useMemo(() => getKeyStatuses(clues), [clues]);
 
-  const handleSubmitGuess = async (event) => {
-    event.preventDefault();
-    /* Convert guess dict to an array, lowercase conversion is important! */
-    const guessAsArray = Object.keys(guess).map((key) =>
-      guess[key].toLowerCase()
-    );
-    const guessAsWord = guessAsArray.join("").toLowerCase();
+  const pressLetter = useCallback(
+    (letter) => dispatch({ type: CLUE_ACTIONS.PRESS_LETTER, payload: { letter } }),
+    []
+  );
+  const clearPosition = useCallback(() => dispatch({ type: CLUE_ACTIONS.CLEAR_POSITION }), []);
+  const reset = useCallback(
+    (numLetters) => dispatch({ type: CLUE_ACTIONS.RESET, payload: { numLetters } }),
+    []
+  );
+  const select = useCallback(
+    (index) => dispatch({ type: CLUE_ACTIONS.SELECT, payload: { index } }),
+    []
+  );
 
-    if (guessAsArray.length < gameState.numLetters) {
-      setErrorMessage(`"${guessAsWord}" does not have enough numbers.`);
-      return;
-    }
+  // Physical keyboard: letters apply the active clue type, Backspace clears the position,
+  // arrows move between positions.
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || helpOpen) return;
+      if (/^[a-z]$/i.test(e.key)) {
+        e.preventDefault();
+        pressLetter(e.key.toLowerCase());
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        clearPosition();
+      } else if (e.key === "ArrowLeft" && clues.selected > 0) {
+        select(clues.selected - 1);
+      } else if (e.key === "ArrowRight" && clues.selected < clues.numLetters - 1) {
+        select(clues.selected + 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [helpOpen, clues.selected, clues.numLetters, pressLetter, clearPosition, select]);
 
-    if (guessAsWord === defaultGuessAsWord && gameState.includedLetters.length === 0 && gameState.excludedLetters.length === 0) {
-      setErrorMessage(
-        `"${guessAsWord}" is invalid. Please enter at least one guess letter or select some letters to include or exclude.`
-      );
-      return;
-    }
-
-    const inputTestRegexString = `[a-zA-Z.]{${gameState.numLetters}}`;
-    const inputTest = new RegExp(inputTestRegexString);
-    if (!inputTest.test(guessAsWord)) {
-      setErrorMessage(`"${guessAsWord}" has invalid characters.`);
-      return;
-    }
-
-    await getMatches(cheatDispatch, gameState, guessAsWord);
+  const handleChangeLength = (numLetters) => {
+    if (numLetters !== clues.numLetters) reset(numLetters);
   };
 
   return (
-    <>
-      <Header />
-      <div className="ui main container">
-        <div className="ui stackable grid">
-          <div className="ui centered wide column">
-            {shouldShowMessage && (
-              <Message setShouldShowMessage={setShouldShowMessage} />
-            )}
-          </div>
-        </div>
-        <div className="ui stackable grid">
-          <div className="ui centered four wide column">
-            <div className="ui center aligned container">
-              <SelectableLetters />
-            </div>
-          </div>
-          <div className="ui centered twelve wide column">
-            <div className="ui center aligned container">
-              <div className="ui hidden divider"></div>
-              <p>Select letters once you know their position.</p>
-              <div>{renderInputBoxes()}</div>
-              <div className="ui hidden divider"></div>
-              {errorMessage && (
-                <>
-                  <div className="ui red message" role="alert">
-                    <h2 className="ui header">Error</h2>
-                    <p>{errorMessage}</p>
-                  </div>
-                  <div className="ui hidden divider"></div>
-                </>
-              )}
-              <div className="btnFooter">
-                <button
-                  onClick={handleSubmitGuess}
-                  type="submit"
-                  className={`ui button green ${gameState.loading ? "loading" : ""}`}
-                >
-                  Get Matches
-                </button>
-                <button
-                  className={`ui negative button + ${
-                    gameState.loading ? "disabled" : ""
-                  }`}
-                  onClick={handleReset}
-                  disabled={gameState.loading}
-                >
-                  Reset
-                </button>
-              </div>
-              <div className="ui hidden divider"></div>
-              {gameState.guessHasBeenMade && <MatchingGuesses />}
-              <div className="ui hidden divider"></div>
-              <DebugMode />
-            </div>
-          </div>
-        </div>
-      </div>
-      <Footer />
-    </>
+    <div className={styles.app}>
+      <Header theme={theme} onHelp={() => setHelpOpen(true)} onToggleTheme={toggleTheme} />
+      <main className={styles.main}>
+        <LengthPicker value={clues.numLetters} onChange={handleChangeLength} />
+        <PositionBoard clues={clues} onSelect={select} />
+        <CluePanel
+          mode={clues.mode}
+          selected={clues.selected}
+          keyStatuses={keyStatuses}
+          onMode={(mode) => dispatch({ type: CLUE_ACTIONS.SET_MODE, payload: { mode } })}
+          onLetter={pressLetter}
+          onClearPosition={clearPosition}
+          onReset={() => reset(clues.numLetters)}
+        />
+        <Results
+          matches={matches}
+          hasClues={cluesGiven}
+          numLetters={clues.numLetters}
+          loading={loading}
+          error={words.error}
+        />
+      </main>
+      {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
+    </div>
   );
 };
 

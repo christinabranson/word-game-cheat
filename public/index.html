@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#f6f3ee" />
     <meta
       name="description"
       content="Tool to help you cheat at word guessing games. Start entering the letters you know, and get matching words"
@@ -23,8 +23,17 @@
       work correctly both with client-side routing and a non-root public URL.
       Learn how to configure a non-root public URL by running `npm run build`.
     -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/semantic-ui/2.4.1/semantic.min.css" crossorigin="anonymous">
-    <title>Word Game Cheater</title>
+    <script>
+      // Apply the saved/OS theme before first paint to avoid a flash.
+      (function () {
+        try {
+          var saved = localStorage.getItem("wgc-theme");
+          var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+          document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        } catch (e) {}
+      })();
+    </script>
+    <title>Word Game Cheat</title>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
