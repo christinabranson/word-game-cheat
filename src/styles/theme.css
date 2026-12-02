@@ -1,0 +1,45 @@
+/* Design tokens. Light is the default; dark overrides via [data-theme="dark"]. */
+:root {
+  --bg: #f6f3ee;
+  --ink: #1c1a17;
+  --line: #d9d3c8;
+  --muted: #6b655b;
+  --key: #e4ded2;
+  --miss: #7d776c;
+  --raised: #ffffff;
+
+  --good: oklch(0.52 0.12 150);
+  --near: oklch(0.78 0.12 85);
+  --on-good: #ffffff;
+  --on-near: #1c1a17;
+  --on-miss: #ffffff;
+
+  --overlay: rgba(0, 0, 0, 0.5);
+
+  --radius-tile: 8px;
+  --radius-modal: 16px;
+  --radius-pill: 24px;
+
+  --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, Menlo, monospace;
+}
+
+[data-theme="dark"] {
+  --bg: #161513;
+  --ink: #f3efe8;
+  --line: #3a3732;
+  --muted: #a9a398;
+  --key: #38352f;
+  --miss: #4a463f;
+  --raised: #2a2824;
+}
+
+/* Cheat tool additions */
+:root {
+  --ring: rgba(28, 26, 23, 0.13);
+  --radius-mode: 12px;
+}
+
+[data-theme="dark"] {
+  --ring: rgba(243, 239, 232, 0.2);
+}
